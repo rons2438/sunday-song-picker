@@ -1,0 +1,307 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#6e2c28">
+  <meta name="format-detection" content="telephone=no">
+  <meta name="description" content="Pick up to four Sunday songs for Plainview Baptist Church and text the list to Ronald Sellers.">
+  <title>Sunday Song Picker · Plainview Baptist Church</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%236e2c28'/%3E%3Cpath d='M14 6h4v6h6v4h-6v10h-4V16H8v-4h6V6z' fill='%23f3e6cf'/%3E%3C/svg%3E">
+  <link rel="stylesheet" href="css/styles.css">
+</head>
+<body>
+  <header class="site-header">
+    <div class="wrap">
+      <p class="eyebrow">
+        <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true">
+          <path fill="currentColor" d="M7 1h2v5h5v2H9v7H7V8H2V6h5V1z"/>
+        </svg>
+        Plainview Baptist Church
+      </p>
+      <h1>Sunday Song Picker</h1>
+      <p class="lede">Choose up to 4 songs and text the list to Ronald Sellers.</p>
+    </div>
+  </header>
+  <div class="gold-rule" aria-hidden="true"></div>
+
+  <main class="wrap layout">
+    <div class="col-find">
+      <p id="link-banner" class="link-banner" hidden></p>
+      <section class="panel" aria-labelledby="date-heading">
+        <h2 id="date-heading">Service date</h2>
+        <div class="date-row">
+          <label class="field date-field" for="service-date">
+            Sunday
+            <input id="service-date" type="date" required>
+          </label>
+          <button type="button" class="button button-secondary" id="use-sunday" hidden>Use Sunday</button>
+        </div>
+        <p id="date-hint" class="hint"></p>
+      </section>
+
+      <section class="panel" aria-labelledby="search-heading">
+        <label class="search-label" id="search-heading" for="search">Search songs</label>
+        <input id="search" type="search" placeholder="Title, artist, or CCLI number" autocomplete="off" enterkeyhint="search" aria-controls="results">
+        <p id="catalog-note" class="catalog-note">28 songs · Built-in catalog</p>
+        <p id="result-count" class="hint"></p>
+        <ul id="results" class="results"></ul>
+        <div id="results-empty" class="empty-results" hidden>
+          <p id="empty-text">No songs match that search.</p>
+          <button type="button" class="button button-secondary" id="empty-request">Not in the list? Add a song request</button>
+        </div>
+      </section>
+
+      <section class="panel" aria-labelledby="request-heading">
+        <h2 id="request-heading">Song request</h2>
+        <p class="help">Album art is enough when the song is not in the catalog. Title, artist, and a note are optional.</p>
+        <form id="request-form" class="request-form" hidden>
+          <div id="dropzone" class="dropzone">
+            <p id="drop-label">Drop album art here, or paste an image.</p>
+            <div class="button-row">
+              <button type="button" class="button button-secondary" id="paste-image">Paste image from clipboard</button>
+              <label class="button button-secondary file-button">
+                Choose photo
+                <input id="art-file" type="file" accept="image/*">
+              </label>
+            </div>
+            <img id="draft-preview" alt="" hidden>
+            <p id="draft-hint" class="hint" hidden></p>
+          </div>
+          <label class="field">Title
+            <input id="req-title" name="song-title" type="text" maxlength="120" autocomplete="off">
+          </label>
+          <label class="field">Artist
+            <input id="req-artist" name="song-artist" type="text" maxlength="120" autocomplete="off">
+          </label>
+          <label class="field">Note
+            <textarea id="req-note" name="song-note" maxlength="280" rows="2"></textarea>
+          </label>
+          <div class="button-row">
+            <button type="submit" class="button button-primary" id="add-request">Add to next open slot</button>
+            <button type="button" class="button button-secondary" id="cancel-request">Cancel</button>
+          </div>
+        </form>
+        <button type="button" class="button button-ghost" id="open-request">Not in the list? Add a song request</button>
+      </section>
+    </div>
+
+    <div class="col-set">
+      <section class="panel" aria-labelledby="set-heading">
+        <div class="section-head">
+          <h2 id="set-heading">Sunday set</h2>
+          <p id="slot-count" class="slot-count">0 of 4</p>
+        </div>
+        <div id="slots" class="slots"></div>
+      </section>
+
+      <details class="recipient" id="recipient-panel">
+        <summary>
+          Recipient number
+          <span id="recipient-summary" class="summary-note">Choose in Messages</span>
+        </summary>
+        <label class="field" for="recipient">Phone number</label>
+        <input id="recipient" type="tel" inputmode="tel" autocomplete="tel" maxlength="24" placeholder="From Ronald's shared link" enterkeyhint="done">
+        <button type="button" class="button button-secondary" id="copy-link">Copy share link</button>
+        <input id="share-link-fallback" type="text" readonly hidden aria-label="Share link">
+        <p class="help">Text the copied link. On an iPhone or Android phone it fills this number, then Messages gets the right draft. The number stays in the link’s #to= hash, so it is not stored in the app or sent to the host. You can also leave this blank and pick Ronald in Messages.</p>
+      </details>
+
+      <section class="panel" aria-labelledby="preview-heading">
+        <h2 id="preview-heading">Text message</h2>
+        <p id="preview" class="preview is-empty">The text will appear here as you add songs.</p>
+      </section>
+
+      <p class="privacy">Songs stay on this device until you text them. Nothing is uploaded.</p>
+      <p id="status" class="status" role="status" aria-live="polite"></p>
+      <p id="share-note" class="hint" hidden></p>
+      <div id="art-actions" class="art-actions" hidden></div>
+      <div class="actions" id="actions">
+        <p id="send-hint" class="hint">Opens Messages so you can choose who receives it.</p>
+        <button type="button" class="button button-primary" id="share-btn" hidden>Share text &amp; album art</button>
+        <a class="button button-primary" id="sms-link" href="sms:&amp;body=">Text this set</a>
+        <button type="button" class="button button-secondary" id="copy-text">Copy text</button>
+      </div>
+    </div>
+  </main>
+
+  <noscript>
+    <p class="wrap">JavaScript is required to search the catalog and open Messages.</p>
+  </noscript>
+
+  <!-- Embedded catalog. Refresh with: node scripts/build-songs-json.mjs data/church-music-filenames.txt --update-html -->
+  <script type="application/json" id="songs-fallback">
+[
+  {
+    "title": "'Tis So Sweet To Trust In Jesus",
+    "artist": "Alan Jackson",
+    "ccli": "22609",
+    "filename": "'Tis So Sweet To Trust In Jesus - Alan Jackson - CCLI 22609.mp4"
+  },
+  {
+    "title": "10,000 Reasons",
+    "artist": "Matt Redman",
+    "ccli": "6016351",
+    "filename": "10,000 Reasons - Matt Redman - CCLI 6016351.mp4"
+  },
+  {
+    "title": "All For You",
+    "artist": "Brenton Brown",
+    "ccli": "5900190",
+    "filename": "All For You - Brenton Brown - CCLI 5900190.mp4"
+  },
+  {
+    "title": "Amazing Grace",
+    "artist": "Josh Turner",
+    "ccli": "22025",
+    "filename": "Amazing Grace - Josh Turner - CCLI 22025.mp4"
+  },
+  {
+    "title": "Dusty Bibles",
+    "artist": "Josiah Queen",
+    "ccli": "7261535",
+    "filename": "Dusty Bibles - Josiah Queen - CCLI 7261535.mp4"
+  },
+  {
+    "title": "Everybody Will Be Happy Over There",
+    "artist": "Steve & Lisa Adams",
+    "ccli": "93937",
+    "filename": "Everybody Will Be Happy Over There - Steve & Lisa Adams - CCLI 93937.mp4"
+  },
+  {
+    "title": "Firm Foundation (He Won't)",
+    "artist": "Cody Carnes",
+    "ccli": "7188203",
+    "filename": "Firm Foundation (He Won't) - Cody Carnes - CCLI 7188203.mp4"
+  },
+  {
+    "title": "Go Tell It On The Mountain",
+    "artist": "Josh Turner",
+    "ccli": "29080",
+    "filename": "Go Tell It On The Mountain - Josh Turner - CCLI 29080.mp4"
+  },
+  {
+    "title": "Goodness Of God",
+    "artist": "CeCe Winans",
+    "ccli": "7117726",
+    "filename": "Goodness Of God - CeCe Winans - CCLI 7117726.mp4"
+  },
+  {
+    "title": "He Set Me Free",
+    "artist": "The Blackwood Brothers",
+    "ccli": "61062",
+    "filename": "He Set Me Free - The Blackwood Brothers - CCLI 61062.mp4"
+  },
+  {
+    "title": "Heaven's Jubilee",
+    "artist": "Greater Vision",
+    "ccli": "131507",
+    "filename": "Heaven's Jubilee - Greater Vision - CCLI 131507.mp4"
+  },
+  {
+    "title": "Holy Forever",
+    "artist": "Chris Tomlin",
+    "ccli": "7201044",
+    "filename": "Holy Forever - Chris Tomlin - CCLI 7201044.mp4"
+  },
+  {
+    "title": "How Great Thou Art",
+    "artist": "Josh Turner",
+    "ccli": "14181",
+    "filename": "How Great Thou Art - Josh Turner - CCLI 14181.mp4"
+  },
+  {
+    "title": "I'll Fly Away",
+    "artist": "Alan Jackson",
+    "ccli": "26399",
+    "filename": "I'll Fly Away - Alan Jackson - CCLI 26399.mp4"
+  },
+  {
+    "title": "In the Garden",
+    "artist": "Addy Prado",
+    "ccli": "62858",
+    "filename": "In the Garden - Addy Prado - CCLI 62858.mp4"
+  },
+  {
+    "title": "Jesus Lifted Me",
+    "artist": "CAIN",
+    "ccli": "7267021",
+    "filename": "Jesus Lifted Me - CAIN - CCLI 7267021.mp4"
+  },
+  {
+    "title": "Jesus Paid It All",
+    "artist": "Kim Walker-Smith",
+    "ccli": "4689508",
+    "filename": "Jesus Paid It All - Kim Walker-Smith - CCLI 4689508.mp4"
+  },
+  {
+    "title": "Leaning On The Everlasting Arms",
+    "artist": "Alan Jackson",
+    "ccli": "5253483",
+    "filename": "Leaning On The Everlasting Arms - Alan Jackson - CCLI 5253483.mp4"
+  },
+  {
+    "title": "Let The Church Sing",
+    "artist": "Tauren Wells",
+    "ccli": "7250165",
+    "filename": "Let The Church Sing - Tauren Wells - CCLI 7250165.mp4"
+  },
+  {
+    "title": "Made For More",
+    "artist": "Josh Baldwin",
+    "ccli": "7207758",
+    "filename": "Made For More - Josh Baldwin - CCLI 7207758.mp4"
+  },
+  {
+    "title": "Make Room",
+    "artist": "The Church Will Sing",
+    "ccli": "7122057",
+    "filename": "Make Room - The Church Will Sing - CCLI 7122057.mp4"
+  },
+  {
+    "title": "Old Gospel Ship",
+    "artist": "Gaither Vocal Band",
+    "ccli": "6584429",
+    "filename": "Old Gospel Ship - Gaither Vocal Band - CCLI 6584429.mp4"
+  },
+  {
+    "title": "Praise The Lord",
+    "artist": "Micah Tyler",
+    "ccli": "7214878",
+    "filename": "Praise The Lord - Micah Tyler - CCLI 7214878.mp4"
+  },
+  {
+    "title": "Testimony",
+    "artist": "Terrian",
+    "ccli": "7268917",
+    "filename": "Testimony - Terrian - CCLI 7268917.mp4"
+  },
+  {
+    "title": "This Is The Day",
+    "artist": "Maranatha",
+    "ccli": "32754",
+    "filename": "This Is The Day - Maranatha - CCLI 32754.mp4"
+  },
+  {
+    "title": "Way Maker",
+    "artist": "Leeland",
+    "ccli": "7115744",
+    "filename": "Way Maker - Leeland - CCLI 7115744.mp4"
+  },
+  {
+    "title": "Wherever He Leads I'll Go",
+    "artist": "Alan Jackson",
+    "ccli": "25194",
+    "filename": "Wherever He Leads I'll Go - Alan Jackson - CCLI 25194.mp4"
+  },
+  {
+    "title": "Word of God Speak",
+    "artist": "MercyMe",
+    "ccli": "3912788",
+    "filename": "Word of God Speak - MercyMe - CCLI 3912788.mp4"
+  }
+]
+</script>
+  <script type="module" src="src/app.mjs"></script>
+</body>
+</html>
