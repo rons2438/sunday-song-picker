@@ -16,9 +16,14 @@ import {
   readRecipient,
   removeSlot,
   moveSlot,
+  imageExtension,
+  randomStorageId,
   searchSongs,
-  sendMode,
+  sendControls,
+  setSlot,
+  storageObjectName,
   sundayOnOrAfter,
+  uploadSongPhoto,
   upcomingSunday,
 } from "./picker.mjs";
 
@@ -46,6 +51,8 @@ const els = {
   reqTitle: document.querySelector("#req-title"),
   reqArtist: document.querySelector("#req-artist"),
   reqNote: document.querySelector("#req-note"),
+  reqSlot: document.querySelector("#req-slot"),
+  addRequestButton: document.querySelector("#add-request"),
   cancelRequest: document.querySelector("#cancel-request"),
   slotCount: document.querySelector("#slot-count"),
   slots: document.querySelector("#slots"),
@@ -230,7 +237,27 @@ function bind() {
     if (button.dataset.action === "remove") removeAt(index);
     if (button.dataset.action === "up") moveAt(index, -1);
     if (button.dataset.action === "down") moveAt(index, 1);
+    if (button.dataset.action === "retry-upload") retryPhotoUpload(index);
   });
+
+  els.slots.addEventListener("change", (event) => {
+    const input = event.target.closest("input[data-action='upload']");
+    const file = input?.files?.[0];
+    if (!input || !file) return;
+    placePhoto(Number(input.dataset.index), file);
+  });
+
+  els.slots.addEventListener("input", (event) => {
+    const field = event.target.closest("[data-slot-field]");
+    if (!field) return;
+    const song = state.slots[Number(field.dataset.index)];
+    if (song?.kind !== "request") return;
+    song[field.dataset.slotField] = field.value;
+    renderPreview();
+    updateActions();
+  });
+
+  els.reqSlot.addEventListener("change", updateRequestButtonLabel);
 
   els.recipient.addEventListener("input", () => {
     state.recipientEdited = true;
@@ -262,7 +289,7 @@ function bind() {
   els.copyLink.addEventListener("click", copyShareLink);
 
   els.smsLink.addEventListener("click", (event) => {
-    if (!currentMessage()) event.preventDefault();
+    if (!currentMessage() || els.smsLink.getAttribute("aria-disabled") === "true") event.preventDefault();
   });
 
   els.shareBtn.addEventListener("click", shareSelection);
@@ -442,6 +469,11 @@ function renderSlots(flashIndex = -1) {
     top.append(body);
     card.append(top);
 
+    if (song?.kind === "request" && song.image) {
+      card.append(uploadBadge(index, song.image));
+      card.append(slotDetailFields(index, song));
+    }
+
     if (song) {
       const actions = document.createElement("div");
       actions.className = "slot-actions";
@@ -453,8 +485,76 @@ function renderSlots(flashIndex = -1) {
       card.append(actions);
     }
 
+    const hasPhoto = song?.kind === "request" && song.image;
+    card.append(photoUploadControl(index, hasPhoto ? "Replace photo" : "Upload photo"));
+
     els.slots.append(card);
   });
+}
+
+function slotDetailFields(index, song) {
+  const fields = document.createElement("div");
+  fields.className = "slot-fields";
+  fields.append(
+    slotTextField(index, "title", "Title", song.title || ""),
+    slotTextField(index, "artist", "Artist", song.artist || ""),
+    slotTextField(index, "note", "Note", song.note || ""),
+  );
+  return fields;
+}
+
+function slotTextField(index, key, label, value) {
+  const wrap = document.createElement("label");
+  wrap.className = "field";
+  wrap.append(document.createTextNode(label));
+  const input = document.createElement("input");
+  input.type = "text";
+  input.maxLength = key === "note" ? 280 : 120;
+  input.autocomplete = "off";
+  input.value = value;
+  input.dataset.slotField = key;
+  input.dataset.index = String(index);
+  input.setAttribute("aria-label", `${label} for ${SLOT_LABELS[index]}`);
+  wrap.append(input);
+  return wrap;
+}
+
+function uploadBadge(index, image) {
+  const badge = document.createElement("p");
+  badge.className = "upload-badge";
+  if (image.uploadStatus === "ready") {
+    badge.classList.add("is-ready");
+    badge.textContent = "Photo ready";
+    return badge;
+  }
+  if (image.uploadStatus === "failed") {
+    badge.classList.add("is-failed");
+    badge.textContent = "Photo didn’t upload. ";
+    const retry = document.createElement("button");
+    retry.type = "button";
+    retry.className = "button button-secondary retry-upload";
+    retry.dataset.action = "retry-upload";
+    retry.dataset.index = String(index);
+    retry.textContent = "Retry";
+    badge.append(retry);
+    return badge;
+  }
+  badge.textContent = "Uploading photo…";
+  return badge;
+}
+
+function photoUploadControl(index, label) {
+  const wrap = document.createElement("label");
+  wrap.className = "button button-secondary file-button slot-upload";
+  wrap.append(document.createTextNode(label));
+  const input = document.createElement("input");
+  input.type = "file";
+  input.accept = "image/*";
+  input.dataset.action = "upload";
+  input.dataset.index = String(index);
+  input.setAttribute("aria-label", `${label} for ${SLOT_LABELS[index]}`);
+  wrap.append(input);
+  return wrap;
 }
 
 function slotButton(action, index, label, disabled) {
@@ -484,50 +584,75 @@ function renderPreview() {
   els.preview.classList.remove("is-empty");
 }
 
+function photoCounts() {
+  const photos = state.slots.filter((song) => song?.kind === "request" && song.image);
+  return {
+    artCount: photos.length,
+    uploading: photos.filter((song) => song.image.uploadStatus !== "ready" && song.image.uploadStatus !== "failed").length,
+    failed: photos.filter((song) => song.image.uploadStatus === "failed").length,
+  };
+}
+
 function updateActions() {
   const message = currentMessage();
-  const artCount = attachedArtCount(state.slots);
-  const mode = sendMode({ artCount, canShareFiles: state.canShareFiles });
+  const counts = photoCounts();
+  const controls = sendControls({ ...counts, canShareFiles: state.canShareFiles });
+  const artCount = counts.artCount;
   const platform = detectSmsPlatform({
     userAgent: navigator.userAgent,
     platform: navigator.platform,
     maxTouchPoints: navigator.maxTouchPoints || 0,
   });
-
-  els.smsLink.href = buildSmsUrl({ phone: state.recipient, body: message, platform });
-  els.smsLink.textContent = artCount > 0 ? "Open Messages with text" : "Text this set";
   const last4 = state.recipient.replace(/\D/g, "").slice(-4);
-  els.sendHint.textContent = last4
-    ? `Opens Messages to the number ending in ${last4}.`
-    : "Opens Messages so you can choose who receives it.";
-  els.smsLink.classList.toggle("button-primary", mode !== "share");
-  els.smsLink.classList.toggle("button-secondary", mode === "share");
-  els.smsLink.classList.toggle("is-disabled", !message);
-  els.smsLink.setAttribute("aria-disabled", message ? "false" : "true");
 
-  els.shareBtn.hidden = mode !== "share";
+  const canSend = Boolean(message) && controls.enabled;
+  els.shareBtn.hidden = !controls.showShare;
+  els.shareBtn.textContent = controls.primaryLabel;
+  els.shareBtn.disabled = !canSend;
+
+  els.smsLink.hidden = !controls.showSms;
+  els.smsLink.href = buildSmsUrl({ phone: state.recipient, body: message, platform });
+  els.smsLink.textContent = controls.primaryLabel;
+  els.smsLink.classList.toggle("is-disabled", !canSend);
+  els.smsLink.setAttribute("aria-disabled", canSend ? "false" : "true");
+
+  els.copyText.hidden = !controls.showCopyText;
   els.copyText.disabled = !message;
   els.copyText.textContent = "Copy text";
 
-  if (artCount === 0) {
+  if (controls.mode === "uploading") {
+    els.sendHint.textContent = "The text waits until each photo link is ready, so it all goes in one message.";
     els.shareNote.hidden = true;
-  } else if (mode === "share") {
+  } else if (controls.mode === "share") {
+    els.sendHint.textContent = "A photo didn’t upload. This opens one share sheet so the song list and the picture can still go together.";
+    els.shareNote.hidden = true;
+  } else if (artCount > 0 && controls.mode === "sms") {
+    els.sendHint.textContent = last4
+      ? `One pre-addressed text to the number ending in ${last4}, with the song list and photo links together.`
+      : "One text with the song list and photo links together.";
+    els.shareNote.hidden = true;
+  } else if (controls.mode === "fallback") {
+    els.sendHint.textContent = last4
+      ? `Opens Messages to the number ending in ${last4}.`
+      : "Opens Messages so you can choose who receives it.";
     els.shareNote.hidden = false;
-    els.shareNote.textContent = "Your phone will ask where to send this. Choose Messages so the album art goes with the text.";
+    els.shareNote.textContent = "A photo didn’t upload, and this browser can’t attach pictures. Open Messages with the text, then copy or save each album art image.";
   } else {
-    els.shareNote.hidden = false;
-    els.shareNote.textContent = "This browser can’t attach pictures to a text. Open Messages with the text, then copy or save each album art image.";
+    els.sendHint.textContent = last4
+      ? `Opens Messages to the number ending in ${last4}.`
+      : "Opens Messages so you can choose who receives it.";
+    els.shareNote.hidden = true;
   }
 
-  renderArtActions();
+  renderArtActions(controls.showArtHelpers);
 }
 
-function renderArtActions() {
+function renderArtActions(show) {
   const rows = [];
   state.slots.forEach((song, index) => {
     if (song?.kind === "request" && song.image) rows.push({ song, index });
   });
-  els.artActions.hidden = rows.length === 0;
+  els.artActions.hidden = !show || rows.length === 0;
   els.artActions.replaceChildren();
   for (const { song, index } of rows) {
     const row = document.createElement("div");
@@ -594,18 +719,156 @@ function addRequest() {
     note: els.reqNote.value.trim(),
     image: state.draftImage,
   };
-  const result = addToNextSlot(state.slots, song);
-  if (!result.added) {
-    setStatus("All 4 songs are filled. Remove one to add another.");
+  const target = els.reqSlot.value;
+  if (target === "next") {
+    const result = addToNextSlot(state.slots, song);
+    if (!result.added) {
+      setStatus("All 4 songs are filled. Remove one to add another.");
+      return;
+    }
+    state.draftImage = null;
+    state.slots = result.slots;
+    finishRequest(result.index, song);
     return;
   }
+  const index = Number(target);
+  const existing = state.slots[index];
+  if (existing?.image?.url) URL.revokeObjectURL(existing.image.url);
+  const result = setSlot(state.slots, index, song);
+  if (!result.placed) return;
   state.draftImage = null;
   state.slots = result.slots;
+  finishRequest(index, song);
+}
+
+function finishRequest(index, song) {
   clearDraftFields();
   closeRequest();
   const name = song.title || "a song request";
-  setStatus(`Added ${name} to ${SLOT_LABELS[result.index]}.`);
-  afterSlotChange(result.index);
+  setStatus(`Added ${name} to ${SLOT_LABELS[index]}.`);
+  markUploading(song.image);
+  afterSlotChange(index);
+  startPhotoUpload(index, song.image);
+}
+
+function updateRequestButtonLabel() {
+  const target = els.reqSlot.value;
+  els.addRequestButton.textContent = target === "next"
+    ? "Add to next open slot"
+    : `Add to ${SLOT_LABELS[Number(target)]}`;
+}
+
+function placePhoto(index, file) {
+  if (!isImageFile(file)) {
+    setStatus("Choose an image of the album art.");
+    return;
+  }
+  const existing = state.slots[index];
+  if (existing?.image?.url) URL.revokeObjectURL(existing.image.url);
+  const replacing = existing?.kind === "request" && existing.image;
+  const image = imageFromFile(file);
+  markUploading(image);
+  const song = {
+    kind: "request",
+    title: replacing ? existing.title : "",
+    artist: replacing ? existing.artist : "",
+    note: replacing ? existing.note : "",
+    image,
+  };
+  const result = setSlot(state.slots, index, song);
+  if (!result.placed) return;
+  state.slots = result.slots;
+  setStatus(`${replacing ? "Replaced the photo in" : "Added a photo to"} ${SLOT_LABELS[index]}.`);
+  afterSlotChange(index);
+  startPhotoUpload(index, image);
+}
+
+function markUploading(image) {
+  if (!image) return;
+  image.uploadStatus = "uploading";
+  image.uploadId = randomStorageId();
+  image.artUrl = "";
+}
+
+function retryPhotoUpload(index) {
+  const image = state.slots[index]?.image;
+  if (!image?.file) return;
+  markUploading(image);
+  afterSlotChange(index);
+  startPhotoUpload(index, image);
+}
+
+async function startPhotoUpload(index, image) {
+  const uploadId = image?.uploadId;
+  if (!image?.file) return;
+  try {
+    const file = await fileForUpload(image.file);
+    const uploaded = await uploadSongPhoto(file, { objectName: storageObjectName({ ext: imageExtension(file) }) });
+    if (state.slots[index]?.image?.uploadId !== uploadId) return;
+    image.artUrl = uploaded.artUrl;
+    image.uploadStatus = "ready";
+    image.objectName = uploaded.objectName;
+  } catch {
+    if (state.slots[index]?.image?.uploadId !== uploadId) return;
+    image.uploadStatus = "failed";
+    image.artUrl = "";
+  }
+  afterSlotChange(index);
+}
+
+const MAX_UPLOAD_BYTES = 10 * 1024 * 1024;
+
+async function fileForUpload(file) {
+  if (file?.type?.startsWith("image/") && file.size > 0 && file.size <= MAX_UPLOAD_BYTES) return file;
+  const blob = await compressImage(file, MAX_UPLOAD_BYTES);
+  if (!blob || blob.size > MAX_UPLOAD_BYTES) throw new Error("too-large");
+  return new File([blob], "album-art.jpg", { type: "image/jpeg" });
+}
+
+function compressImage(file, maxBytes) {
+  return new Promise((resolve, reject) => {
+    const img = new Image();
+    const url = URL.createObjectURL(file);
+    img.onload = () => {
+      URL.revokeObjectURL(url);
+      let width = img.naturalWidth || img.width;
+      let height = img.naturalHeight || img.height;
+      const maxEdge = 2000;
+      if (width > maxEdge || height > maxEdge) {
+        const scale = maxEdge / Math.max(width, height);
+        width = Math.round(width * scale);
+        height = Math.round(height * scale);
+      }
+      const canvas = document.createElement("canvas");
+      canvas.width = Math.max(width, 1);
+      canvas.height = Math.max(height, 1);
+      canvas.getContext("2d").drawImage(img, 0, 0, canvas.width, canvas.height);
+      const tryQuality = (quality) => new Promise((done) => canvas.toBlob(done, "image/jpeg", quality));
+      (async () => {
+        let quality = 0.85;
+        let blob = await tryQuality(quality);
+        while (blob && blob.size > maxBytes && quality > 0.4) {
+          quality -= 0.15;
+          blob = await tryQuality(quality);
+        }
+        resolve(blob);
+      })().catch(reject);
+    };
+    img.onerror = () => {
+      URL.revokeObjectURL(url);
+      reject(new Error("decode"));
+    };
+    img.src = url;
+  });
+}
+
+function imageFromFile(file) {
+  return {
+    file,
+    url: URL.createObjectURL(file),
+    type: file.type || "application/octet-stream",
+    name: file.name || "album-art",
+  };
 }
 
 function removeAt(index) {
@@ -657,6 +920,8 @@ function clearDraftFields() {
   els.reqTitle.value = "";
   els.reqArtist.value = "";
   els.reqNote.value = "";
+  els.reqSlot.value = "next";
+  updateRequestButtonLabel();
   els.artFile.value = "";
   els.draftPreview.hidden = true;
   els.draftPreview.removeAttribute("src");
@@ -669,13 +934,8 @@ function setDraftImage(file) {
     return;
   }
   if (state.draftImage?.url) URL.revokeObjectURL(state.draftImage.url);
-  const url = URL.createObjectURL(file);
-  state.draftImage = {
-    file,
-    url,
-    type: file.type || "application/octet-stream",
-    name: file.name || "album-art",
-  };
+  state.draftImage = imageFromFile(file);
+  const { url } = state.draftImage;
   els.draftPreview.src = url;
   els.draftPreview.hidden = false;
   els.draftPreview.alt = "Album art preview";

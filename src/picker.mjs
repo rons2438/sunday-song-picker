@@ -231,6 +231,16 @@ export function addToNextSlot(slots, song) {
   return { slots: next, added: true, index };
 }
 
+/** Put a song in one slot, leaving the other slots where they are. */
+export function setSlot(slots, index, song) {
+  if (!Number.isInteger(index) || index < 0 || index >= slots.length) {
+    return { slots: slots.slice(), placed: false, index: -1 };
+  }
+  const next = slots.slice();
+  next[index] = song;
+  return { slots: next, placed: true, index };
+}
+
 export function removeSlot(slots, index) {
   if (!Number.isInteger(index) || index < 0 || index >= slots.length) return slots.slice();
   const next = slots.slice();
@@ -314,7 +324,11 @@ export function formatSlotLine(index, song) {
       ? `${label}: ${name} (New song — album art attached)`
       : `${label}: (New song — album art attached)`;
     const note = String(song.note ?? "").trim();
-    return note ? `${head}\nNote: ${note}` : head;
+    const artUrl = String(song.image?.artUrl || song.artUrl || "").trim();
+    const lines = [head];
+    if (note) lines.push(`Note: ${note}`);
+    if (artUrl) lines.push(artUrl);
+    return lines.join("\n");
   }
   return `${label}: ${song.title} — ${song.artist} (CCLI ${song.ccli})`;
 }
@@ -394,8 +408,150 @@ export function buildSmsUrl({ phone, body, platform }) {
   return `sms:${to}${separator}body=${encoded}`;
 }
 
-/** Share sheet when album art is attached and the browser can share files; otherwise the sms: link. */
-export function sendMode({ artCount, canShareFiles }) {
-  if (artCount > 0 && canShareFiles) return "share";
+const STORAGE_BUCKET = "plainview-baptist-church-bfe21.firebasestorage.app";
+const STORAGE_PREFIX = "songRequests";
+
+/** YYYYMMDD-uuid.ext, unguessable so album art URLs are not enumerable. */
+export function storageObjectName({ date = new Date(), id, ext = "jpg" } = {}) {
+  const ymd = formatISODate(date).replace(/-/g, "");
+  const safeId = String(id || randomStorageId()).replace(/[^a-zA-Z0-9-]/g, "") || randomStorageId();
+  const cleaned = String(ext || "jpg").toLowerCase().replace(/[^a-z0-9]/g, "") || "jpg";
+  const safeExt = cleaned === "jpeg" ? "jpg" : cleaned;
+  return `${ymd}-${safeId}.${safeExt}`;
+}
+
+export function randomStorageId() {
+  if (globalThis.crypto?.randomUUID) return globalThis.crypto.randomUUID();
+  const bytes = new Uint8Array(16);
+  if (globalThis.crypto?.getRandomValues) globalThis.crypto.getRandomValues(bytes);
+  else {
+    for (let i = 0; i < bytes.length; i += 1) bytes[i] = Math.floor(Math.random() * 256);
+  }
+  return [...bytes].map((byte) => byte.toString(16).padStart(2, "0")).join("");
+}
+
+export function imageExtension(file) {
+  const type = String(file?.type || "").toLowerCase();
+  if (type === "image/jpeg") return "jpg";
+  if (type === "image/png") return "png";
+  if (type === "image/gif") return "gif";
+  if (type === "image/webp") return "webp";
+  if (type === "image/heic" || type === "image/heif") return "heic";
+  const fromName = String(file?.name || "").split(".").pop()?.toLowerCase() || "";
+  if (fromName && fromName !== String(file?.name || "").toLowerCase() && /^[a-z0-9]{1,5}$/.test(fromName)) {
+    return fromName === "jpeg" ? "jpg" : fromName;
+  }
+  return "jpg";
+}
+
+export function storageUploadUrl(objectName) {
+  const params = new URLSearchParams();
+  params.set("uploadType", "media");
+  params.set("name", `${STORAGE_PREFIX}/${objectName}`);
+  return `https://firebasestorage.googleapis.com/v0/b/${STORAGE_BUCKET}/o?${params.toString()}`;
+}
+
+function firstDownloadToken(downloadTokens) {
+  if (Array.isArray(downloadTokens)) return String(downloadTokens[0] ?? "").trim();
+  return String(downloadTokens ?? "").split(",")[0].trim();
+}
+
+/** Public URL that iMessage can preview. Slash in the object path is encoded as %2F. */
+export function storageDownloadUrl(objectName, downloadTokens) {
+  const encodedPath = encodeURIComponent(`${STORAGE_PREFIX}/${objectName}`);
+  const base = `https://firebasestorage.googleapis.com/v0/b/${STORAGE_BUCKET}/o/${encodedPath}?alt=media`;
+  const token = firstDownloadToken(downloadTokens);
+  return token ? `${base}&token=${encodeURIComponent(token)}` : base;
+}
+
+/**
+ * POST raw image bytes. Returns the public download URL, or throws on a non-200 response.
+ */
+export async function uploadSongPhoto(file, { fetchImpl, objectName, contentType } = {}) {
+  const doFetch = fetchImpl ?? globalThis.fetch;
+  const name = objectName || storageObjectName({ ext: imageExtension(file) });
+  const type = contentType || file?.type || "image/jpeg";
+  const response = await doFetch(storageUploadUrl(name), {
+    method: "POST",
+    headers: { "Content-Type": type },
+    body: file,
+  });
+  if (!response?.ok) {
+    const error = new Error(`Upload failed (${response?.status || "network"})`);
+    error.status = response?.status;
+    throw error;
+  }
+  const payload = await response.json();
+  const stored = String(payload?.name || `${STORAGE_PREFIX}/${name}`);
+  const fileName = stored.split("/").pop() || name;
+  return {
+    objectName: fileName,
+    artUrl: storageDownloadUrl(fileName, payload?.downloadTokens),
+    contentType: payload?.contentType || type,
+    size: payload?.size,
+  };
+}
+
+/**
+ * sms: the one pre-addressed text. Photos that uploaded are links inside that body.
+ * uploading: keep that same button, disabled, until every photo link is ready.
+ * share: only when an upload failed and the phone can attach the file itself.
+ * fallback: upload failed and this browser cannot attach files.
+ */
+export function sendMode({ artCount = 0, uploading = 0, failed = 0, canShareFiles = false } = {}) {
+  if (!artCount) return "sms";
+  if (uploading > 0) return "uploading";
+  if (failed > 0 && canShareFiles) return "share";
+  if (failed > 0) return "fallback";
   return "sms";
+}
+
+export function shareButtonLabel(artCount) {
+  return Number(artCount) === 1 ? "Send songs & photo in one text" : "Send songs & photos in one text";
+}
+
+export function sendControls({ artCount = 0, uploading = 0, failed = 0, canShareFiles = false } = {}) {
+  const mode = sendMode({ artCount, uploading, failed, canShareFiles });
+  if (mode === "uploading") {
+    return {
+      mode,
+      primaryLabel: "Uploading photo…",
+      enabled: false,
+      showShare: false,
+      showSms: true,
+      showArtHelpers: false,
+      showCopyText: false,
+    };
+  }
+  if (mode === "share") {
+    return {
+      mode,
+      primaryLabel: shareButtonLabel(artCount),
+      enabled: true,
+      showShare: true,
+      showSms: false,
+      showArtHelpers: false,
+      showCopyText: false,
+    };
+  }
+  if (mode === "fallback") {
+    return {
+      mode,
+      primaryLabel: "Open Messages with text",
+      enabled: true,
+      showShare: false,
+      showSms: true,
+      showArtHelpers: true,
+      showCopyText: true,
+    };
+  }
+  return {
+    mode,
+    primaryLabel: artCount > 0 ? shareButtonLabel(artCount) : "Text this set",
+    enabled: true,
+    showShare: false,
+    showSms: true,
+    showArtHelpers: false,
+    showCopyText: artCount === 0,
+  };
 }

@@ -77,6 +77,15 @@
           <label class="field">Note
             <textarea id="req-note" name="song-note" maxlength="280" rows="2"></textarea>
           </label>
+          <label class="field" for="req-slot">Put this song in
+            <select id="req-slot">
+              <option value="next">Next open slot</option>
+              <option value="0">Song 1</option>
+              <option value="1">Song 2</option>
+              <option value="2">Offering</option>
+              <option value="3">Altar Call</option>
+            </select>
+          </label>
           <div class="button-row">
             <button type="submit" class="button button-primary" id="add-request">Add to next open slot</button>
             <button type="button" class="button button-secondary" id="cancel-request">Cancel</button>
@@ -112,7 +121,7 @@
         <p id="preview" class="preview is-empty">The text will appear here as you add songs.</p>
       </section>
 
-      <p class="privacy">Songs stay on this device until you text them. Nothing is uploaded.</p>
+      <p class="privacy">Song choices stay on your device until you text them. Uploaded album-art photos are stored so Ronald can view them from your text.</p>
       <p id="status" class="status" role="status" aria-live="polite"></p>
       <p id="share-note" class="hint" hidden></p>
       <div id="art-actions" class="art-actions" hidden></div>
